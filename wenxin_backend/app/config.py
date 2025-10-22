@@ -27,6 +27,11 @@ class Config:
 
     # 文件上传配置
     UPLOAD_FOLDER = os.getenv('UPLOAD_FOLDER', 'uploads')
+
+    #MongoDB配置
+    MONGO_URI = os.getenv('MONGO_URI')
+
+    AS_ENGINE_URL = "https://asengine.net"
     
 class DevelopmentConfig(Config):
     """开发环境配置"""

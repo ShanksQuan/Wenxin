@@ -3,25 +3,60 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from app.extensions import db
 from app.models.user_info import Conversation, UserInfo, beijing_time, Message
 from datetime import timedelta
+from app.models.mongodb import mongo_manager
+from app.utils.time_utils import get_current_time_str
 
 conversation_bp = Blueprint('conversation', __name__)
 
 @conversation_bp.route('', methods=['POST'])
 @jwt_required()
 def create_conversation():
-    """创建新对话（返回对话ID，用于后续上传信息）"""
+    """创建新对话，使用第一句话作为标题"""
     user_id = int(get_jwt_identity())
-    # 初始标题可暂定为“新对话”，后续会被首次上传的内容覆盖
-    new_conversation = Conversation(
+    data = request.get_json()
+    
+    # 获取第一条消息内容（如果有）
+    first_message = data.get('first_message', '')
+    
+    # 使用第一句话作为对话标题（最多50字符）
+    title = first_message[:50] if first_message else '新对话'
+    
+    # 创建对话
+    conversation = Conversation(
         user_id=user_id,
-        title="新对话"
+        title=title
     )
-    db.session.add(new_conversation)
+    db.session.add(conversation)
     db.session.commit()
+    
+    # 如果有第一条消息，保存并生成回复
+    if first_message:
+        # 保存用户消息
+        user_msg = Message(
+            conversation_id=conversation.id,
+            user_id=user_id,
+            role='user',
+            content=first_message
+        )
+        db.session.add(user_msg)
+        
+        # 使用增强的AI响应生成函数
+        assistant_reply = generate_enhanced_ai_response(first_message, user_id)
+        
+        # 保存回复
+        assistant_msg = Message(
+            conversation_id=conversation.id,
+            user_id=user_id,
+            role='assistant',
+            content=assistant_reply
+        )
+        db.session.add(assistant_msg)
+        db.session.commit()
+    
     return jsonify({
-        'conversation_id': new_conversation.id,
-        'title': new_conversation.title,
-        'created_at': new_conversation.created_at.isoformat()
+        'conversation_id': conversation.id,
+        'title': conversation.title,
+        'created_at': conversation.created_at.isoformat()
     }), 201
 
 @conversation_bp.route('', methods=['GET'])
@@ -119,77 +154,55 @@ def send_message(conv_id):
     )
     db.session.add(user_msg)
     
-    # 2. 获取历史对话上下文（最近10轮，避免token过长）
+    # 2. 获取历史对话上下文
     history_messages = conversation.messages.order_by(Message.created_at.asc()).limit(20).all()
     context = [
         {'role': msg.role, 'content': msg.content} 
         for msg in history_messages
     ]
-    # 截断上下文至最大token限制（例如1000token）
+    # 截断上下文
     context = truncate_context(context, max_tokens=1000)
 
-    # 限制用户输入长度（例如150字符）
+    # 限制用户输入长度
     if len(user_message) > 150:
-      user_message = user_message[:150] + "..."  # 截断并添加省略号
+      user_message = user_message[:150] + "..."
 
-    # 2.5 检测用户是否发送保存指令
+    # 检测用户是否发送保存指令
     user_intent = user_message.strip().lower()
     if user_intent in ['保存', '是', '需要保存']:
        # 提取最近对话内容生成待保存文本
-       recent_content = "\n".join([f"{msg['role']}: {msg['content']}" for msg in context[-5:]])  # 取最近5条
+       recent_content = "\n".join([f"{msg['role']}: {msg['content']}" for msg in context[-5:]])
        # 调用现有文本处理函数生成信息项
        extracted_items = process_text_with_ai(recent_content)
     
-       # 保存到UserInfo
+       # 保存到UserInfo和MongoDB知识库
        for item in extracted_items:
-        user_info = UserInfo(
-            user_id=user_id,
-            conversation_id=conv_id,
-            info_type='text',
-            content=recent_content,
-            category=item['category'],
-            title=item['title'],
-            description=item['description']
-        )
-        db.session.add(user_info)
+            # 保存到SQL数据库
+            user_info = UserInfo(
+                user_id=user_id,
+                conversation_id=conv_id,
+                info_type='text',
+                content=recent_content,
+                category=item['category'],
+                title=item['title'],
+                description=item['description']
+            )
+            db.session.add(user_info)
+            
+       # 在循环外调用统一的保存函数
+       # 为save_to_knowledge_base准备数据格式
+       for item in extracted_items:
+           item['content'] = recent_content
+           item['source'] = 'user_conversation'
+       save_to_knowledge_base(user_id, extracted_items)
+       
        db.session.commit()
-    
+       
        # 生成确认回复
        assistant_reply = "已为你保存相关信息,可在对话详情中查看。"
-
-       
-    # 3. 调用AI生成回复（问心智能体身份）
-    try:
-        dashscope.api_key = current_app.config.get('DASHSCOPE_API_KEY')
-        # 系统提示：定义智能体身份
-        system_prompt = """
-        你是问心智能体，一个友好的助手。你的主要功能是：
-        1. 与用户进行自然对话
-        2. 当对话中涉及需要记录的信息（如会议安排、工作任务、财务收支等）时，会提示用户是否需要保存
-        3. 回复简洁明了，符合中文表达习惯
-
-        重要要求：
-        - 当用户与你打招呼的时候,请介绍自己是问心智能体。
-        - 当识别到可保存的信息时，必须在回复末尾添加以下快捷操作提示：
-        【如需保存以上信息，请回复"保存"或点击保存按钮】
-        """
-        
-        # 构建对话历史
-        messages = [{'role': 'system', 'content': system_prompt}] + context
-        messages.append({'role': 'user', 'content': user_message})  # 最新用户消息
-        
-        # 调用大模型
-        response = dashscope.Generation.call(
-            model='qwen-plus',
-            messages=messages,
-            result_format='message'
-        )
-        assistant_reply = response.output.choices[0].message.content
-        
-        
-    except Exception as e:
-        print(f"AI回复生成失败: {e}")
-        assistant_reply = "抱歉,我暂时无法回复,请稍后再试。"
+    else:
+        # 3. 使用增强的AI响应生成回复
+        assistant_reply = generate_enhanced_ai_response(user_message, user_id)
     
     # 4. 保存智能体回复
     assistant_msg = Message(
@@ -204,7 +217,7 @@ def send_message(conv_id):
     conversation.updated_at = beijing_time()
     db.session.commit()
     
-    # 6. 返回结果（包含用户消息和智能体回复）
+    # 6. 返回结果
     return jsonify({
         'user_message': {
             'id': user_msg.id,

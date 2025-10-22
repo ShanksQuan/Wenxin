@@ -5,9 +5,32 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from app.extensions import db
 from app.models.user_info import UserInfo, Conversation
 from app.utils.ai_process import process_text_with_ai, process_image_with_ai
-
+from app.models.mongodb import mongo_manager
+from app.utils.time_utils import extract_time_reference
 
 process_bp = Blueprint('process', __name__)
+
+
+#新增save_to_knowledge_base函数
+def save_to_knowledge_base(user_id, info_items):
+    """保存信息到用户知识库"""
+    for item in info_items:
+        knowledge_item = {
+            'content': item.get('content', ''),
+            'title': item.get('title', '未命名'),
+            'category': item.get('category', 'general'),
+            'source': 'user_upload'
+        }
+        # 处理时间信息
+        if 'content' in item:
+            time_reference = extract_time_reference(item['content'])
+            if time_reference:
+                knowledge_item['metadata'] = {
+                    'time_reference': time_reference
+                }
+        
+        # 保存到MongoDB知识库
+        mongo_manager.store_knowledge_item(user_id, knowledge_item)
 
 # 允许的文件扩展名
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'txt'}
@@ -56,47 +79,49 @@ def upload_info():
             # 确保上传目录存在
             os.makedirs(os.path.dirname(file_path) if os.path.dirname(file_path) else '.', exist_ok=True)
             file.save(file_path)
-            
+            current_app.extensions['user_2_ase_client'][user_id].send_image('image-test', file_path, user_id)    
+            info_items = current_app.extensions['user_2_ase_queue'][user_id].get(timeout=10)
             # 使用AI处理图片并提取多个信息项
-            try:
-                extracted_items = process_image_with_ai(file_path)
+            # try:
+            #     extracted_items = process_image_with_ai(file_path)
                 
-                # 为每个提取的信息项创建数据库记录（仅保留这一个循环）
-                for item in extracted_items:
-                    user_info = UserInfo(
-                        user_id=user_id,
-                        conversation_id=conversation_id,
-                        info_type=info_type,
-                        content=file_path,
-                        category=item['category'],
-                        title=item['title'],
-                        description=item['description']
-                    )
-                    db.session.add(user_info)
-                    user_infos.append(user_info)
-                    info_items.append({
-                        'title': item['title'],
-                        'category': item['category']
-                    })
-                    
-            except Exception as e:
-                # 如果AI处理失败，创建一个默认记录
-                print(f"AI处理图片时出错: {e}")
-                user_info = UserInfo(
-                    user_id=user_id,
-                    conversation_id=conversation_id,
-                    info_type=info_type,
-                    content=file_path,
-                    category='temporary',
-                    title='图片文件',
-                    description='上传的图片文件'
-                )
-                db.session.add(user_info)
-                user_infos.append(user_info)
-                info_items.append({
-                    'title': '图片文件',
-                    'category': 'temporary'
-                })
+            #     # 为每个提取的信息项创建数据库记录（仅保留这一个循环）
+            #     for item in extracted_items:
+            #         user_info = UserInfo(
+            #             user_id=user_id,
+            #             conversation_id=conversation_id,
+            #             info_type=info_type,
+            #             content=file_path,
+            #             category=item['category'],
+            #             title=item['title'],
+            #             description=item['description']
+            #         )
+            #         db.session.add(user_info)
+            #         user_infos.append(user_info)
+            #         info_items.append({
+            #             'title': item['title'],
+            #             'category': item['category']
+            #         })
+            #     # 保存到知识库
+            #     save_to_knowledge_base(user_id, info_items)    
+            # except Exception as e:
+            #     # 如果AI处理失败，创建一个默认记录
+            #     print(f"AI处理图片时出错: {e}")
+            #     user_info = UserInfo(
+            #         user_id=user_id,
+            #         conversation_id=conversation_id,
+            #         info_type=info_type,
+            #         content=file_path,
+            #         category='temporary',
+            #         title='图片文件',
+            #         description='上传的图片文件'
+            #     )
+            #     db.session.add(user_info)
+            #     user_infos.append(user_info)
+            #     info_items.append({
+            #         'title': '图片文件',
+            #         'category': 'temporary'
+            #     })
         else:
             return jsonify({'error': '文件类型不支持'}), 400
     
@@ -126,7 +151,8 @@ def upload_info():
                     'title': item['title'],
                     'category': item['category']
                 })
-                
+                #保存到知识库
+                save_to_knowledge_base(user_id, info_items)
         except Exception as e:
             # 如果AI处理失败，创建一个默认记录
             print(f"AI处理文本时出错: {e}")

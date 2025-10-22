@@ -194,7 +194,68 @@ def detect_savable_info(conversation_text):
     except Exception as e:
         print(f"关键信息检测错误: {e}")
         return False
+
+
+
+# 新增ai加强函数
+def generate_enhanced_ai_response(user_message, user_id):
+    """
+    生成增强的AI响应，包含时间感知和知识库检索
+    """
+    try:
+        dashscope.api_key = current_app.config.get('DASHSCOPE_API_KEY')
+        
+        # 获取当前时间信息
+        current_time = get_current_weekday()
+        
+        # 从用户知识库中检索相关信息
+        relevant_knowledge = mongo_manager.search_knowledge(user_id, user_message)
+        knowledge_context = "\n".join([f"[{k.get('category', 'general')}] {k.get('title', '')}: {k.get('content', '')}" for k in relevant_knowledge])
+        
+        # 处理时间引用
+        time_reference = extract_time_reference(user_message)
+        time_info = f"解析时间引用: {time_reference}" if time_reference else ""
+        
+        # 增强系统提示
+        system_prompt = f"""
+        你是问心智能体，一个友好的助手。你的主要功能是：
+        1. 与用户进行自然对话
+        2. 当对话中涉及需要记录的信息时，会提示用户是否需要保存
+        3. 准确理解和处理时间相关信息
+        4. 根据用户的知识库内容回答问题
+        
+        当前信息:
+        - 当前星期: {current_time}
+        - 当前时间: {get_current_time_str()}
+        
+        {time_info}
+        
+        用户相关知识库信息:
+        {knowledge_context if knowledge_context else "暂无相关知识"}
+        
+        重要要求：
+        - 当用户问你今天星期几时，请准确回答
+        - 当识别到时间引用（如明天、后天、星期一等）时，请在回答中包含具体日期
+        - 回复简洁明了，符合中文表达习惯
+        - 当识别到可保存的信息时，必须在回复末尾添加以下提示：
+        【如需保存以上信息，请回复"保存"或点击保存按钮】
+        """
+        
+        # 调用大模型
+        messages = [{'role': 'system', 'content': system_prompt}]
+        messages.append({'role': 'user', 'content': user_message})
+        
+        response = Generation.call(
+            model='qwen-plus',
+            messages=messages,
+            result_format='message'
+        )
+        
+        return response.output.choices[0].message.content
     
+    except Exception as e:
+        print(f"增强AI响应生成失败: {e}")
+        return "抱歉,我暂时无法回复,请稍后再试。"
 def estimate_token_length(text):
     """估算文本的token长度(1个汉字≈1token,1个英文单词≈1token)"""
     # 简单估算：中文按字符数，英文按空格分割的单词数
