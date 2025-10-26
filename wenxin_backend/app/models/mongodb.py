@@ -11,9 +11,10 @@ class MongoDBManager:
         self.fs = None
     
     def init_app(self, app):
-        mongo_uri = os.getenv('MONGO_URI')
+        mongo_uri = os.getenv('MONGODB_URI')
+        # 提供默认数据库名称'wenxin_knowledge'
         self.client = MongoClient(mongo_uri)
-        self.db = self.client.get_default_database()
+        self.db = self.client.get_default_database() or self.client['wenxin_knowledge']
         self.fs = gridfs.GridFS(self.db)
     
     def get_user_knowledge_collection(self, user_id):

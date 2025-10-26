@@ -126,7 +126,9 @@ def get_conversation(conv_id):
 
 import dashscope
 from flask import current_app
-from app.utils.ai_process import detect_savable_info,process_text_with_ai,truncate_context
+from app.utils.ai_process import detect_savable_info,process_text_with_ai,truncate_context, generate_enhanced_ai_response
+from app.models.mongodb import mongo_manager
+from app.utils.time_utils import get_current_weekday, get_current_time_str, extract_time_reference
 
 @conversation_bp.route('/<int:conv_id>/message', methods=['POST'])
 @jwt_required()
@@ -177,6 +179,21 @@ def send_message(conv_id):
     
        # 保存到UserInfo和MongoDB知识库
        for item in extracted_items:
+            # 提取信息描述中的时间参考
+            description_text = item['description']
+            due_time_str = extract_time_reference(description_text)
+            due_time = None
+            
+            # 如果解析到时间，转换为datetime对象
+            if due_time_str:
+                try:
+                    if ' ' in due_time_str:  # 包含时间
+                        due_time = datetime.strptime(due_time_str, '%Y-%m-%d %H:%M')
+                    else:  # 只有日期
+                        due_time = datetime.strptime(due_time_str, '%Y-%m-%d')
+                except ValueError:
+                    due_time = None
+            
             # 保存到SQL数据库
             user_info = UserInfo(
                 user_id=user_id,
@@ -185,7 +202,8 @@ def send_message(conv_id):
                 content=recent_content,
                 category=item['category'],
                 title=item['title'],
-                description=item['description']
+                description=item['description'],
+                due_time=due_time
             )
             db.session.add(user_info)
             
@@ -230,3 +248,25 @@ def send_message(conv_id):
             'created_at': assistant_msg.created_at.isoformat()
         }
     }), 201
+
+
+@conversation_bp.route('/<int:conv_id>', methods=['DELETE'])
+@jwt_required()
+def delete_conversation(conv_id):
+    """删除指定对话及相关的所有消息和信息项"""
+    user_id = int(get_jwt_identity())
+    
+    # 验证对话存在且属于当前用户
+    conversation = Conversation.query.filter_by(id=conv_id, user_id=user_id).first()
+    if not conversation:
+        return jsonify({'error': '对话不存在或无权删除'}), 404
+    
+    try:
+        # 删除对话（通过级联关系会自动删除相关的Message和UserInfo）
+        db.session.delete(conversation)
+        db.session.commit()
+        
+        return jsonify({'message': '对话删除成功'}), 200
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': f'删除对话失败: {str(e)}'}), 500

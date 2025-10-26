@@ -26,13 +26,17 @@ class User(db.Model):
     """用户模型"""
     __tablename__ = 'users'
     
-    
-
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(64), unique=True, nullable=False)
     email = db.Column(db.String(120), unique=True, nullable=False)
     password_hash = db.Column(db.String(128), nullable=False)
     created_at = db.Column(db.DateTime, default=beijing_time)
+    
+    # 新增个人资料字段
+    avatar = db.Column(db.String(255), default='default_avatar.png')  # 头像文件路径
+    bio = db.Column(db.Text, default='')  # 个性签名
+    nickname = db.Column(db.String(64), default='')  # 昵称
+    updated_at = db.Column(db.DateTime, default=beijing_time, onupdate=beijing_time)  # 更新时间
     
     # 关联用户信息
     user_infos = db.relationship('UserInfo', backref='owner', lazy='dynamic')
@@ -40,6 +44,13 @@ class User(db.Model):
     def set_password(self, password):
         """设置密码哈希"""
         self.password_hash = generate_password_hash(password)
+        
+    def update_profile(self, **kwargs):
+        """更新用户资料"""
+        for key, value in kwargs.items():
+            if hasattr(self, key) and key not in ['id', 'password_hash', 'created_at']:
+                setattr(self, key, value)
+        self.updated_at = beijing_time()
 
 class UserInfo(db.Model):
     """用户信息模型"""
@@ -57,6 +68,7 @@ class UserInfo(db.Model):
     category = db.Column(db.String(32), default='temporary')  # 分类: temporary, meeting, work, finance
     title = db.Column(db.String(255))  # 提取的信息标题
     description = db.Column(db.Text)  # 提取的信息详细描述
+    due_time = db.Column(db.DateTime)  # 待办时间，从信息中解析出的具体时间
     created_at = db.Column(db.DateTime, default=beijing_time)
     updated_at = db.Column(db.DateTime, onupdate=beijing_time)
 
