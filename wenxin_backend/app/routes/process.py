@@ -262,7 +262,8 @@ def list_info():
         'title': info.title,
         'description': info.description,
         'category': info.category,
-        'created_at': info.created_at.isoformat()
+        'created_at': info.created_at.isoformat(),
+        'due_time': info.due_time.isoformat() if info.due_time else None
     } for info in infos]), 200
 
 @process_bp.route('/info/<int:info_id>', methods=['GET'])
@@ -283,8 +284,63 @@ def get_info(info_id):
         'title': info.title,
         'description': info.description,
         'created_at': info.created_at.isoformat(),
-        'updated_at': info.updated_at.isoformat() if info.updated_at else None
+        'updated_at': info.updated_at.isoformat() if info.updated_at else None,
+        'due_time': info.due_time.isoformat() if info.due_time else None
     }), 200
+
+
+@process_bp.route('/info/<int:info_id>', methods=['PUT'])
+@jwt_required()
+def update_info(info_id):
+    """编辑更新指定信息项"""
+    user_id = int(get_jwt_identity())
+    data = request.get_json()
+    
+    # 验证信息项存在且属于当前用户
+    info = UserInfo.query.filter_by(id=info_id, user_id=user_id).first()
+    if not info:
+        return jsonify({'error': '信息不存在或无权编辑'}), 404
+    
+    try:
+        # 更新可编辑字段
+        if 'title' in data:
+            info.title = data['title']
+        if 'description' in data:
+            info.description = data['description']
+            # 如果更新了描述，重新提取时间信息
+            due_time_str = extract_time_reference(data['description'])
+            if due_time_str:
+                try:
+                    if ' ' in due_time_str:  # 包含时间
+                        info.due_time = datetime.strptime(due_time_str, '%Y-%m-%d %H:%M')
+                    else:  # 只有日期
+                        info.due_time = datetime.strptime(due_time_str, '%Y-%m-%d')
+                except ValueError:
+                    info.due_time = None
+        if 'category' in data:
+            info.category = data['category']
+        if 'metadata_info' in data:
+            info.metadata_info = data['metadata_info']
+        
+        # 更新更新时间
+        info.updated_at = beijing_time()
+        
+        db.session.commit()
+        
+        return jsonify({
+            'message': '信息项更新成功',
+            'info_item': {
+                'id': info.id,
+                'title': info.title,
+                'description': info.description,
+                'category': info.category,
+                'updated_at': info.updated_at.isoformat(),
+                'due_time': info.due_time.isoformat() if info.due_time else None
+            }
+        }), 200
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': f'更新信息项失败: {str(e)}'}), 500
 
 
 @process_bp.route('/info/<int:info_id>', methods=['DELETE'])
