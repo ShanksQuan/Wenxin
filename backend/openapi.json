@@ -1,0 +1,702 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Wenxin Backend API",
+    "version": "1.0.0",
+    "description": "文心智能体后端 API 文档"
+  },
+  "servers": [
+    { "url": "https://selfheart.cn", "description": "生产环境" },
+    { "url": "http://localhost:5000", "description": "本地环境" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "LoginRequest": {
+        "type": "object",
+        "required": ["username", "password"],
+        "properties": {
+          "username": { "type": "string", "example": "testuser" },
+          "password": { "type": "string", "example": "123456" }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "required": ["username", "email", "password"],
+        "properties": {
+          "username": { "type": "string", "example": "testuser" },
+          "email": { "type": "string", "example": "test@example.com" },
+          "password": { "type": "string", "example": "123456" }
+        }
+      },
+      "MessageRequest": {
+        "type": "object",
+        "required": ["content"],
+        "properties": {
+          "content": { "type": "string", "example": "明天下午2点加个会议" }
+        }
+      },
+      "CreateConversationRequest": {
+        "type": "object",
+        "properties": {
+          "first_message": { "type": "string", "example": "你好" },
+          "assistant_id": { "type": "integer", "nullable": true }
+        }
+      },
+      "ReactionRequest": {
+        "type": "object",
+        "required": ["emoji"],
+        "properties": {
+          "emoji": { "type": "string", "example": "👍" }
+        }
+      },
+      "TaskRequest": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": { "type": "string", "example": "完成季度报告" },
+          "description": { "type": "string" },
+          "category": { "type": "string", "enum": ["work", "personal", "study", "health", "finance"], "example": "work" },
+          "priority": { "type": "integer", "enum": [1, 2, 3, 4], "description": "1=低 2=中 3=高 4=紧急", "example": 2 },
+          "deadline": { "type": "string", "format": "date-time", "example": "2025-06-01T18:00:00" },
+          "estimated_minutes": { "type": "integer", "example": 120 },
+          "is_recurring": { "type": "boolean", "example": false },
+          "recur_rule": { "type": "object", "example": { "type": "weekly", "weekdays": [0, 2, 4] } }
+        }
+      },
+      "ScheduleRequest": {
+        "type": "object",
+        "required": ["actual_date"],
+        "properties": {
+          "task_id": { "type": "integer", "nullable": true },
+          "title": { "type": "string", "example": "周会" },
+          "actual_date": { "type": "string", "format": "date", "example": "2025-05-20" },
+          "slot_index": { "type": "integer", "example": 4, "description": "0-18，0=08:00" },
+          "start_time": { "type": "string", "example": "10:00" },
+          "end_time": { "type": "string", "example": "11:00" },
+          "color": { "type": "string", "example": "#EAD7FF" }
+        }
+      },
+      "AssistantRequest": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "example": "工作助手" },
+          "description": { "type": "string" },
+          "system_prompt": { "type": "string", "example": "你是一个专注于工作效率的助手。" },
+          "avatar": { "type": "string" },
+          "enabled_skill_ids": { "type": "array", "items": { "type": "integer" }, "nullable": true }
+        }
+      }
+    }
+  },
+  "security": [{ "bearerAuth": [] }],
+  "paths": {
+    "/api/auth/register": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "注册",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegisterRequest" } } }
+        },
+        "responses": {
+          "201": { "description": "注册成功" },
+          "400": { "description": "用户名或邮箱已存在" }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "登录（获取 JWT token）",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "登录成功，返回 access_token",
+            "content": {
+              "application/json": {
+                "example": { "access_token": "eyJ...", "user_id": 1, "username": "testuser" }
+              }
+            }
+          },
+          "401": { "description": "用户名或密码错误" }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "登出",
+        "responses": { "200": { "description": "登出成功" } }
+      }
+    },
+    "/api/auth/profile": {
+      "get": {
+        "tags": ["Auth"],
+        "summary": "获取当前用户资料",
+        "responses": { "200": { "description": "用户资料" } }
+      },
+      "put": {
+        "tags": ["Auth"],
+        "summary": "更新用户资料",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nickname": { "type": "string" },
+                  "bio": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "更新成功" } }
+      }
+    },
+    "/api/auth/change-password": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "修改密码",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["old_password", "new_password"],
+                "properties": {
+                  "old_password": { "type": "string" },
+                  "new_password": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "修改成功" } }
+      }
+    },
+    "/api/conversation": {
+      "post": {
+        "tags": ["对话"],
+        "summary": "创建新对话",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateConversationRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "example": { "conversation_id": 1, "title": "你好", "created_at": "2025-05-01T10:00:00" }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": ["对话"],
+        "summary": "获取对话列表",
+        "parameters": [
+          { "name": "date_range", "in": "query", "schema": { "type": "string", "enum": ["7days", "30days"] } },
+          { "name": "q", "in": "query", "schema": { "type": "string" }, "description": "关键词搜索（标题+消息内容）" }
+        ],
+        "responses": { "200": { "description": "对话列表，含 unread_count" } }
+      }
+    },
+    "/api/conversation/{conv_id}": {
+      "get": {
+        "tags": ["对话"],
+        "summary": "获取对话详情（含消息和信息项）",
+        "parameters": [{ "name": "conv_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "对话详情，messages 含 reactions 字段" } }
+      },
+      "delete": {
+        "tags": ["对话"],
+        "summary": "删除对话",
+        "parameters": [{ "name": "conv_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "删除成功" } }
+      }
+    },
+    "/api/conversation/{conv_id}/message": {
+      "post": {
+        "tags": ["对话"],
+        "summary": "发送消息（同步，等待 AI 完整回复）",
+        "parameters": [{ "name": "conv_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MessageRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "AI 回复",
+            "content": {
+              "application/json": {
+                "example": {
+                  "user_message": { "id": 1, "content": "你好", "created_at": "..." },
+                  "assistant_reply": { "id": 2, "content": "你好！有什么我可以帮助你的？", "created_at": "..." }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversation/{conv_id}/message/stream": {
+      "post": {
+        "tags": ["对话"],
+        "summary": "发送消息（SSE 流式回复）",
+        "description": "SSE 事件流：typing → chunk(×N) → done。前端用 EventSource 或 fetch+ReadableStream 接收。",
+        "parameters": [{ "name": "conv_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MessageRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "SSE 事件流",
+            "content": {
+              "text/event-stream": {
+                "example": "data: {\"event\": \"typing\", \"user_msg_id\": 1}\n\ndata: {\"event\": \"chunk\", \"text\": \"你好！\"}\n\ndata: {\"event\": \"done\", \"assistant_msg_id\": 2}\n\n"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversation/{conv_id}/message/{msg_id}/reaction": {
+      "post": {
+        "tags": ["对话"],
+        "summary": "切换表情反应（已有则删除，没有则添加）",
+        "parameters": [
+          { "name": "conv_id", "in": "path", "required": true, "schema": { "type": "integer" } },
+          { "name": "msg_id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReactionRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "操作结果",
+            "content": {
+              "application/json": {
+                "example": { "action": "added", "emoji": "👍", "reactions": [{ "emoji": "👍", "count": 1, "reacted": true }] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversation/{conv_id}/message/{msg_id}/reactions": {
+      "get": {
+        "tags": ["对话"],
+        "summary": "获取消息的所有表情反应",
+        "parameters": [
+          { "name": "conv_id", "in": "path", "required": true, "schema": { "type": "integer" } },
+          { "name": "msg_id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "reactions 数组" } }
+      }
+    },
+    "/api/conversation/{conv_id}/read": {
+      "put": {
+        "tags": ["对话"],
+        "summary": "标记对话所有消息为已读",
+        "parameters": [{ "name": "conv_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "unread_count: 0" } }
+      }
+    },
+    "/api/conversation/info_by_category": {
+      "get": {
+        "tags": ["对话"],
+        "summary": "按分类获取用户信息",
+        "parameters": [
+          { "name": "category", "in": "query", "required": true, "schema": { "type": "string", "enum": ["temporary", "meeting", "work", "finance"] } }
+        ],
+        "responses": { "200": { "description": "信息列表" } }
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "tags": ["通知中心"],
+        "summary": "获取通知列表",
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer", "default": 1 } },
+          { "name": "per_page", "in": "query", "schema": { "type": "integer", "default": 20 } },
+          { "name": "is_read", "in": "query", "schema": { "type": "boolean" }, "description": "true=只看已读，false=只看未读" }
+        ],
+        "responses": { "200": { "description": "通知列表" } }
+      }
+    },
+    "/api/notifications/unread_count": {
+      "get": {
+        "tags": ["通知中心"],
+        "summary": "获取未读通知数量",
+        "responses": {
+          "200": {
+            "description": "未读数",
+            "content": { "application/json": { "example": { "unread_count": 3 } } }
+          }
+        }
+      }
+    },
+    "/api/notifications/{notif_id}/read": {
+      "put": {
+        "tags": ["通知中心"],
+        "summary": "标记单条通知为已读",
+        "parameters": [{ "name": "notif_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "标记成功" } }
+      }
+    },
+    "/api/notifications/read_all": {
+      "put": {
+        "tags": ["通知中心"],
+        "summary": "全部标记为已读",
+        "responses": { "200": { "description": "操作成功" } }
+      }
+    },
+    "/api/notifications/{notif_id}": {
+      "delete": {
+        "tags": ["通知中心"],
+        "summary": "删除通知",
+        "parameters": [{ "name": "notif_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "删除成功" } }
+      }
+    },
+    "/api/notifications/stream": {
+      "get": {
+        "tags": ["通知中心"],
+        "summary": "SSE 实时通知流（长连接，每10秒推送新未读通知）",
+        "responses": {
+          "200": {
+            "description": "SSE 流",
+            "content": { "text/event-stream": { "example": "data: {\"event\": \"notification\", \"data\": {...}}\n\n" } }
+          }
+        }
+      }
+    },
+    "/api/tasks": {
+      "get": {
+        "tags": ["任务"],
+        "summary": "获取任务列表",
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["todo", "in_progress", "done", "cancelled"] } },
+          { "name": "category", "in": "query", "schema": { "type": "string" } },
+          { "name": "priority", "in": "query", "schema": { "type": "integer" } },
+          { "name": "days_ahead", "in": "query", "schema": { "type": "integer" }, "description": "查询未来 N 天内截止的任务" }
+        ],
+        "responses": { "200": { "description": "任务列表" } }
+      },
+      "post": {
+        "tags": ["任务"],
+        "summary": "创建任务",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskRequest" } } }
+        },
+        "responses": { "201": { "description": "创建成功" } }
+      }
+    },
+    "/api/tasks/{task_id}": {
+      "put": {
+        "tags": ["任务"],
+        "summary": "更新任务",
+        "parameters": [{ "name": "task_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskRequest" } } }
+        },
+        "responses": { "200": { "description": "更新成功" } }
+      },
+      "delete": {
+        "tags": ["任务"],
+        "summary": "删除任务",
+        "parameters": [{ "name": "task_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "删除成功" } }
+      }
+    },
+    "/api/schedules": {
+      "get": {
+        "tags": ["日程"],
+        "summary": "获取日程列表",
+        "parameters": [
+          { "name": "start_date", "in": "query", "schema": { "type": "string", "format": "date" }, "example": "2025-05-01" },
+          { "name": "end_date", "in": "query", "schema": { "type": "string", "format": "date" }, "example": "2025-05-31" }
+        ],
+        "responses": { "200": { "description": "日程列表" } }
+      },
+      "post": {
+        "tags": ["日程"],
+        "summary": "创建日程",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduleRequest" } } }
+        },
+        "responses": { "201": { "description": "创建成功" } }
+      }
+    },
+    "/api/schedules/{schedule_id}": {
+      "put": {
+        "tags": ["日程"],
+        "summary": "更新日程",
+        "parameters": [{ "name": "schedule_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduleRequest" } } }
+        },
+        "responses": { "200": { "description": "更新成功" } }
+      },
+      "delete": {
+        "tags": ["日程"],
+        "summary": "删除日程",
+        "parameters": [{ "name": "schedule_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "删除成功" } }
+      }
+    },
+    "/api/chart/finance/summary": {
+      "get": {
+        "tags": ["财务"],
+        "summary": "财务汇总（饼图/柱图/列表/预算视图）",
+        "parameters": [
+          { "name": "view", "in": "query", "schema": { "type": "string", "enum": ["pie", "bar", "list", "budget"] } },
+          { "name": "month", "in": "query", "schema": { "type": "string" }, "example": "2025-05", "description": "格式 YYYY-MM" },
+          { "name": "category", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "财务汇总数据" } }
+      }
+    },
+    "/api/chart/finance/records": {
+      "get": {
+        "tags": ["财务"],
+        "summary": "获取财务流水列表",
+        "responses": { "200": { "description": "流水列表" } }
+      }
+    },
+    "/api/chart/finance/records/{record_id}": {
+      "delete": {
+        "tags": ["财务"],
+        "summary": "删除财务记录",
+        "parameters": [{ "name": "record_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "删除成功" } }
+      }
+    },
+    "/api/chart/finance/accounts": {
+      "get": {
+        "tags": ["财务"],
+        "summary": "获取账户列表",
+        "responses": { "200": { "description": "账户列表" } }
+      }
+    },
+    "/api/chart/finance/goals": {
+      "get": {
+        "tags": ["财务"],
+        "summary": "获取财务目标列表",
+        "responses": { "200": { "description": "目标列表" } }
+      }
+    },
+    "/api/assistants": {
+      "get": {
+        "tags": ["助手"],
+        "summary": "获取助手列表（系统预置 + 用户创建）",
+        "responses": { "200": { "description": "助手列表" } }
+      },
+      "post": {
+        "tags": ["助手"],
+        "summary": "创建自定义助手",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AssistantRequest" } } }
+        },
+        "responses": { "201": { "description": "创建成功" } }
+      }
+    },
+    "/api/assistants/{assistant_id}": {
+      "get": {
+        "tags": ["助手"],
+        "summary": "获取助手详情",
+        "parameters": [{ "name": "assistant_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "助手详情" } }
+      },
+      "put": {
+        "tags": ["助手"],
+        "summary": "更新助手",
+        "parameters": [{ "name": "assistant_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AssistantRequest" } } }
+        },
+        "responses": { "200": { "description": "更新成功" } }
+      },
+      "delete": {
+        "tags": ["助手"],
+        "summary": "删除助手（仅用户创建的）",
+        "parameters": [{ "name": "assistant_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "删除成功" } }
+      }
+    },
+    "/api/assistants/{assistant_id}/default": {
+      "post": {
+        "tags": ["助手"],
+        "summary": "设为默认助手",
+        "parameters": [{ "name": "assistant_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "设置成功" } }
+      }
+    },
+    "/api/skills": {
+      "get": {
+        "tags": ["技能"],
+        "summary": "获取技能列表",
+        "responses": { "200": { "description": "技能列表" } }
+      },
+      "post": {
+        "tags": ["技能"],
+        "summary": "创建自定义技能",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "display_name", "description", "executor_type"],
+                "properties": {
+                  "name": { "type": "string", "example": "send_report" },
+                  "display_name": { "type": "string", "example": "发送日报" },
+                  "description": { "type": "string" },
+                  "executor_type": { "type": "string", "enum": ["builtin", "http", "workflow"] },
+                  "executor_ref": { "type": "string" },
+                  "parameters_schema": { "type": "object" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "创建成功" } }
+      }
+    },
+    "/api/process/upload": {
+      "post": {
+        "tags": ["信息处理"],
+        "summary": "上传文本/文件，AI 分类提取",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "content": { "type": "string", "description": "文本内容" },
+                  "file": { "type": "string", "format": "binary", "description": "文件（可选）" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "处理成功，返回分类结果" } }
+      }
+    },
+    "/api/process/info": {
+      "get": {
+        "tags": ["信息处理"],
+        "summary": "获取用户信息列表",
+        "parameters": [
+          { "name": "category", "in": "query", "schema": { "type": "string", "enum": ["temporary", "meeting", "work", "finance"] } }
+        ],
+        "responses": { "200": { "description": "信息列表" } }
+      }
+    },
+    "/api/process/info/{info_id}": {
+      "get": {
+        "tags": ["信息处理"],
+        "summary": "获取单条信息详情",
+        "parameters": [{ "name": "info_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "信息详情" } }
+      },
+      "put": {
+        "tags": ["信息处理"],
+        "summary": "更新信息",
+        "parameters": [{ "name": "info_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "更新成功" } }
+      },
+      "delete": {
+        "tags": ["信息处理"],
+        "summary": "删除信息",
+        "parameters": [{ "name": "info_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "删除成功" } }
+      }
+    },
+    "/api/weekly/state": {
+      "get": {
+        "tags": ["周表"],
+        "summary": "获取周表状态（任务+日程矩阵）",
+        "responses": { "200": { "description": "周表完整状态" } }
+      }
+    },
+    "/api/weekly/slot": {
+      "post": {
+        "tags": ["周表"],
+        "summary": "设置时间槽任务",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "day": { "type": "integer", "description": "0=周一, 6=周日" },
+                  "slot": { "type": "integer", "description": "0-18" },
+                  "taskId": { "type": "integer", "nullable": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "设置成功" } }
+      }
+    },
+    "/api/weekly/tasks": {
+      "post": {
+        "tags": ["周表"],
+        "summary": "创建周表任务",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                  "title": { "type": "string" },
+                  "color": { "type": "string", "example": "#EAD7FF" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "创建成功" } }
+      }
+    },
+    "/api/wecom/callback": {
+      "get": {
+        "tags": ["企业微信"],
+        "summary": "企业微信 URL 验证（signature/timestamp/nonce/echostr）",
+        "security": [],
+        "parameters": [
+          { "name": "msg_signature", "in": "query", "schema": { "type": "string" } },
+          { "name": "timestamp", "in": "query", "schema": { "type": "string" } },
+          { "name": "nonce", "in": "query", "schema": { "type": "string" } },
+          { "name": "echostr", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "返回 echostr 明文" } }
+      },
+      "post": {
+        "tags": ["企业微信"],
+        "summary": "企业微信消息回调（接收用户消息，触发 AI 回复）",
+        "security": [],
+        "requestBody": {
+          "content": { "application/xml": { "schema": { "type": "string" } } }
+        },
+        "responses": { "200": { "description": "AI 回复文本" } }
+      }
+    }
+  }
+}

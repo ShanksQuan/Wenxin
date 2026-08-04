@@ -1,0 +1,53 @@
+# ============ Python ============
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# ============ 虚拟环境 ============
+.venv/
+venv/
+env/
+ENV/
+
+# ============ 环境变量（含密钥，绝不提交）============
+backend/.env
+*.env
+!backend/.env.example
+
+# ============ 数据库 ============
+*.db
+*.sqlite
+*.sqlite3
+backend/instance/
+
+# ============ 用户上传文件 ============
+backend/uploads/
+
+# ============ 日志 ============
+*.log
+logs/
+
+# ============ Node.js ============
+frontend/node_modules/
+frontend/dist/
+frontend/.pnpm-store/
+
+# ============ 编辑器 / IDE ============
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ============ 测试 / 覆盖率 ============
+.pytest_cache/
+.coverage
+htmlcov/
